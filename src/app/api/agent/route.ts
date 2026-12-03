@@ -7,7 +7,7 @@ import {
   type UIMessage,
 } from "ai";
 import ms from "ms";
-import { AGENT_SYSTEM_PROMPT, createTools } from "@/lib/agent";
+import { AGENT_SYSTEM_PROMPT, createTools, projectOverview } from "@/lib/agent";
 import { DEFAULT_MODEL, isAllowedModel } from "@/lib/models";
 import { getWorkspace } from "@/lib/sandbox";
 
@@ -34,9 +34,10 @@ export async function POST(req: Request) {
   }
 
   const tools = createTools(sandbox);
+  const overview = await projectOverview(sandbox).catch(() => "");
   const result = streamText({
     model: model && isAllowedModel(model) ? model : DEFAULT_MODEL,
-    system: AGENT_SYSTEM_PROMPT,
+    system: overview ? `${AGENT_SYSTEM_PROMPT}\n\n${overview}` : AGENT_SYSTEM_PROMPT,
     messages: await convertToModelMessages(messages, { tools }),
     tools,
     stopWhen: isStepCount(60),

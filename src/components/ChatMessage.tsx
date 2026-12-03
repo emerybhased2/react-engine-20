@@ -10,7 +10,9 @@ import {
   FilePlus2,
   FileSearch,
   FileText,
+  Files,
   FolderTree,
+  Library,
   Loader2,
   RotateCw,
   ScrollText,
@@ -103,6 +105,8 @@ function inline(s: string): ReactNode[] {
 const TOOL_META: Record<string, { icon: typeof FileText; verb: [string, string] }> = {
   list_files: { icon: FolderTree, verb: ["Listing files", "Listed files"] },
   read_file: { icon: FileText, verb: ["Reading", "Read"] },
+  read_files: { icon: Files, verb: ["Reading files", "Read files"] },
+  read_all_files: { icon: Library, verb: ["Reading the whole codebase", "Read the whole codebase"] },
   write_file: { icon: FilePlus2, verb: ["Writing", "Wrote"] },
   edit_file: { icon: FilePen, verb: ["Editing", "Edited"] },
   delete_file: { icon: Trash2, verb: ["Deleting", "Deleted"] },
@@ -129,6 +133,8 @@ function ToolCard({ part }: { part: ToolPart }) {
   if (typeof input.path === "string") subject = input.path;
   if (name === "run_command" && typeof input.command === "string") subject = input.command;
   if (name === "search_code" && typeof input.pattern === "string") subject = input.pattern;
+  if (name === "read_files" && Array.isArray(input.paths)) subject = (input.paths as string[]).join(", ");
+  if (name === "read_file" && typeof input.offset === "number") subject += ` :${input.offset}`;
   if (name === "browser") subject = (typeof input.path === "string" && input.path) || "/";
 
   const consoleErrors =

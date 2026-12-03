@@ -9,6 +9,7 @@ import {
   shell,
   shellQuote,
   APP_DIR,
+  readProjectFiles,
 } from "./sandbox";
 
 export const AGENT_SYSTEM_PROMPT = `You are Kiln, an autonomous senior full-stack engineer and product designer. You build and modify a real web app inside a Linux sandbox, working like a professional using an editor, a terminal and a browser.
@@ -20,7 +21,7 @@ export const AGENT_SYSTEM_PROMPT = `You are Kiln, an autonomous senior full-stac
 - Paths in tools are relative to the project root (e.g. "src/App.jsx").
 
 ## How to work
-1. Explore first on existing projects: list_files, read_file, search_code. Never edit a file you have not read in this session.
+1. Read before you change. You can read every line of code: read_all_files loads the entire codebase (use it at the start of work on an existing project), read_files loads several files in full, read_file reads one file (whole, or a line range of a long file), search_code finds usages. Never edit a file you have not read in this session.
 2. Make changes with write_file (new files or full rewrites) and edit_file (targeted edits of existing files: prefer this for small changes).
 3. Split the app into components (src/components), hooks, data and lib files. Keep files focused.
 4. Verify: after meaningful changes, call browser to load the app, check consoleErrors, and look at the screenshot. Use actions to click through key interactions. Fix every error you find. For bigger changes also run "npx vite build" to catch compile errors.
@@ -37,6 +38,55 @@ export const AGENT_SYSTEM_PROMPT = `You are Kiln, an autonomous senior full-stac
 - When done, give a brief summary of what you built or changed and suggest 2-3 next steps. No code dumps in chat: the user can see the files.`;
 
 const MAX_OUTPUT = 12_000;
+const READ_LINES = 2000;
+/** Characters of source returned per read_all_files call (~60k tokens). */
+const ALL_FILES_BUDGET = 240_000;
+
+async function readText(sandbox: Sandbox, path: string): Promise<string | null> {
+  const buf = await sandbox.readFileToBuffer({ path: resolvePath(path) });
+  if (!buf || buf.subarray(0, 1024).includes(0)) return null;
+  return buf.toString("utf8");
+}
+
+function lineCount(text: string) {
+  return text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+}
+
+/** "=== path (N lines) ===" followed by numbered lines, like `cat -n`. */
+function formatFile(path: string, text: string, offset: number, limit: number) {
+  const lines = text.split("\n");
+  if (text.endsWith("\n")) lines.pop();
+  const total = lines.length;
+  const from = Math.min(Math.max(offset, 1), Math.max(total, 1));
+  const to = Math.min(total, from + limit - 1);
+  const width = String(to).length;
+  const body = lines
+    .slice(from - 1, to)
+    .map((l, i) => `${String(from + i).padStart(width)}\t${l}`)
+    .join("\n");
+  const range = from === 1 && to === total ? `${total} lines` : `lines ${from}-${to} of ${total}`;
+  const more = to < total ? `\n… ${total - to} more lines: read again with offset=${to + 1}` : "";
+  return `=== ${path} (${range}) ===\n${body || "(empty file)"}${more}`;
+}
+
+/** Source first (shallow before deep), then config files. */
+export function sortPaths(paths: string[]) {
+  return [...paths].sort((a, b) => {
+    const sa = a.startsWith("src/") ? 0 : 1;
+    const sb = b.startsWith("src/") ? 0 : 1;
+    return sa - sb || a.split("/").length - b.split("/").length || a.localeCompare(b);
+  });
+}
+
+/** File map with line counts, given to the agent at the start of every turn. */
+export async function projectOverview(sandbox: Sandbox): Promise<string> {
+  const files = await readProjectFiles(sandbox);
+  const paths = sortPaths(Object.keys(files));
+  const total = paths.reduce((n, p) => n + lineCount(files[p]), 0);
+  return `## Current project files (${paths.length} files, ${total} lines)\n${paths
+    .map((p) => `- ${p} (${lineCount(files[p])} lines)`)
+    .join("\n")}`;
+}
 
 function clip(s: string, max = MAX_OUTPUT) {
   if (s.length <= max) return s;
@@ -63,11 +113,59 @@ export function createTools(sandbox: Sandbox) {
     }),
 
     read_file: tool({
-      description: "Read a file's contents with line numbers.",
-      inputSchema: z.object({ path: z.string() }),
-      execute: async ({ path }) => {
-        const r = await shell(sandbox, `cat -n ${shellQuote(resolvePath(path))}`);
-        return r.exitCode === 0 ? clip(r.stdout, 40_000) : `Error: ${r.stderr.trim()}`;
+      description:
+        "Read a file with line numbers. Returns the WHOLE file by default (up to 2000 lines per call); for longer files, continue with offset.",
+      inputSchema: z.object({
+        path: z.string(),
+        offset: z.number().int().min(1).optional().describe("First line to read (1-based). Default 1."),
+        limit: z.number().int().min(1).max(5000).optional().describe("Max lines to return. Default 2000."),
+      }),
+      execute: async ({ path, offset, limit }) => {
+        const text = await readText(sandbox, path);
+        if (text === null) return `Error: file not found or not a text file: ${path}`;
+        return formatFile(path, text, offset ?? 1, limit ?? READ_LINES);
+      },
+    }),
+
+    read_files: tool({
+      description:
+        "Read several files at once, each in full with line numbers. Use it to load every file related to a change in one step.",
+      inputSchema: z.object({ paths: z.array(z.string()).min(1).max(30) }),
+      execute: async ({ paths }) => {
+        const parts = await Promise.all(
+          paths.map(async (p) => {
+            const text = await readText(sandbox, p);
+            return text === null ? `=== ${p} ===\n(not found or not a text file)` : formatFile(p, text, 1, READ_LINES);
+          }),
+        );
+        return parts.join("\n\n");
+      },
+    }),
+
+    read_all_files: tool({
+      description:
+        "Read EVERY source file in the project (all lines, with line numbers), skipping node_modules, build output and lockfiles. Use it to load the whole codebase before working on an existing project. Large projects come back in pages: call again with the returned next_index.",
+      inputSchema: z.object({
+        start_index: z.number().int().min(0).optional().describe("File index to start from (for paging). Default 0."),
+      }),
+      execute: async ({ start_index }) => {
+        const files = await readProjectFiles(sandbox);
+        const paths = sortPaths(Object.keys(files));
+        const start = start_index ?? 0;
+        const chunks: string[] = [];
+        let size = 0;
+        let i = start;
+        for (; i < paths.length; i++) {
+          const chunk = formatFile(paths[i], files[paths[i]], 1, Number.MAX_SAFE_INTEGER);
+          if (size > 0 && size + chunk.length > ALL_FILES_BUDGET) break;
+          chunks.push(chunk);
+          size += chunk.length;
+        }
+        const header =
+          `Project has ${paths.length} source files (${paths.reduce((n, p) => n + lineCount(files[p]), 0)} lines). ` +
+          `Showing files ${start + 1}-${i} of ${paths.length}.` +
+          (i < paths.length ? ` More remain: call read_all_files with start_index=${i}.` : " This is everything.");
+        return `${header}\n\n${chunks.join("\n\n")}`;
       },
     }),
 

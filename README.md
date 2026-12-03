@@ -6,13 +6,15 @@ Each project gets its own **Vercel Sandbox**: a Linux VM with a Vite + React 19 
 
 | Tool | What it does |
 | --- | --- |
-| `list_files`, `read_file`, `search_code` | Explore the codebase |
+| `read_all_files` | Read every line of every source file in the project (paged automatically for very large projects) |
+| `read_files`, `read_file` | Read several files in full at once, or one file (whole, or a line range of a long file) |
+| `list_files`, `search_code` | Explore and search the codebase |
 | `write_file`, `edit_file`, `delete_file` | Create, edit (exact string replace) and remove files |
 | `run_command` | Run any shell command (install packages, build, test, scripts), in the foreground or background |
 | `dev_server_logs`, `restart_dev_server` | Inspect and recover the Vite dev server |
 | `browser` | Open the app in headless Chromium, click and type, and get back a screenshot, page text and console errors |
 
-The agent loops (up to 60 steps per message) until the work is done and verified.
+At the start of every message the agent also gets a map of all project files with their line counts. The agent loops (up to 60 steps per message) until the work is done and verified.
 
 ## The app
 

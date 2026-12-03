@@ -174,7 +174,7 @@ export async function browse(
 export async function readProjectFiles(sandbox: Sandbox): Promise<Record<string, string>> {
   const list = await shell(
     sandbox,
-    `find . -type f -not -path "./node_modules/*" -not -path "./dist/*" -not -path "./.git/*" -not -name "package-lock.json" -size -200k | sed 's|^./||' | sort | head -300`,
+    `find . -type f -not -path "*/node_modules/*" -not -path "./dist/*" -not -path "*/.git/*" -not -name "package-lock.json" -size -500k | sed 's|^./||' | sort | head -1000`,
   );
   const paths = list.stdout.split("\n").filter(Boolean);
   const files: Record<string, string> = {};
