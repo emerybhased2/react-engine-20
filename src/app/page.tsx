@@ -92,7 +92,7 @@ export default function Home() {
                   <Link href={`/project/${p.id}`} className="absolute inset-0" />
                   <div className="font-medium">{p.name}</div>
                   <div className="mt-1 text-xs text-zinc-500">
-                    {Object.keys(p.files).length} files ·{" "}
+                    {p.messages.filter((m) => m.role === "user").length} prompts ·{" "}
                     {new Date(p.updatedAt).toLocaleString()}
                   </div>
                   <button

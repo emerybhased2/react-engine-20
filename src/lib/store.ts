@@ -1,15 +1,4 @@
-export type ChatMessage =
-  | { id: string; role: "user"; text: string }
-  | {
-      id: string;
-      role: "assistant";
-      raw: string;
-      status: "streaming" | "done" | "error";
-      error?: string;
-      /** Project files right after this message was applied, for restoring. */
-      snapshot?: Record<string, string>;
-      snapshotDeps?: Record<string, string>;
-    };
+import type { UIMessage } from "ai";
 
 export type Project = {
   id: string;
@@ -17,12 +6,12 @@ export type Project = {
   createdAt: number;
   updatedAt: number;
   model: string;
-  files: Record<string, string>;
-  deps: Record<string, string>;
-  messages: ChatMessage[];
+  /** First prompt, sent automatically when the builder opens. Cleared once sent. */
+  pendingPrompt?: string;
+  messages: UIMessage[];
 };
 
-const KEY = "kiln:projects";
+const KEY = "kiln:projects:v2";
 
 function readAll(): Record<string, Project> {
   if (typeof window === "undefined") return {};
@@ -34,7 +23,11 @@ function readAll(): Record<string, Project> {
 }
 
 function writeAll(all: Record<string, Project>) {
-  localStorage.setItem(KEY, JSON.stringify(all));
+  try {
+    localStorage.setItem(KEY, JSON.stringify(all));
+  } catch (e) {
+    console.warn("Could not save projects (storage full?)", e);
+  }
 }
 
 export function listProjects(): Project[] {
@@ -47,7 +40,7 @@ export function getProject(id: string): Project | null {
 
 export function saveProject(p: Project) {
   const all = readAll();
-  all[p.id] = { ...p, updatedAt: Date.now() };
+  all[p.id] = { ...p, messages: stripScreenshots(p.messages), updatedAt: Date.now() };
   writeAll(all);
 }
 
@@ -57,23 +50,41 @@ export function deleteProject(id: string) {
   writeAll(all);
 }
 
-export function newId(): string {
-  return crypto.randomUUID().slice(0, 8);
-}
-
 export function createProject(prompt: string, model: string): Project {
   const p: Project = {
-    id: newId(),
+    id: crypto.randomUUID().slice(0, 12),
     name: nameFromPrompt(prompt),
     createdAt: Date.now(),
     updatedAt: Date.now(),
     model,
-    files: {},
-    deps: {},
-    messages: [{ id: newId(), role: "user", text: prompt }],
+    pendingPrompt: prompt,
+    messages: [],
   };
   saveProject(p);
   return p;
+}
+
+/**
+ * Browser screenshots are large base64 blobs. Drop them from stored history and from
+ * what is sent back to the model on later turns (the model saw them already).
+ */
+export function stripScreenshots(messages: UIMessage[]): UIMessage[] {
+  return messages.map((m) => ({
+    ...m,
+    parts: m.parts.map((part) => {
+      if (
+        part.type === "tool-browser" &&
+        "output" in part &&
+        part.output &&
+        typeof part.output === "object" &&
+        "screenshot" in part.output
+      ) {
+        const { screenshot, ...rest } = part.output as Record<string, unknown>;
+        return { ...part, output: { ...rest, screenshotOmitted: Boolean(screenshot) } };
+      }
+      return part;
+    }),
+  })) as UIMessage[];
 }
 
 function nameFromPrompt(prompt: string): string {

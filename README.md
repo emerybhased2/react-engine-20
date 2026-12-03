@@ -1,36 +1,46 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Kiln
 
-## Getting Started
+Describe an app, and an AI agent builds it in a real cloud workspace while you watch.
 
-First, run the development server:
+Each project gets its own **Vercel Sandbox**: a Linux VM with a Vite + React 19 + Tailwind v4 project and a live dev server. The agent works like an engineer, with tools to:
+
+| Tool | What it does |
+| --- | --- |
+| `list_files`, `read_file`, `search_code` | Explore the codebase |
+| `write_file`, `edit_file`, `delete_file` | Create, edit (exact string replace) and remove files |
+| `run_command` | Run any shell command (install packages, build, test, scripts), in the foreground or background |
+| `dev_server_logs`, `restart_dev_server` | Inspect and recover the Vite dev server |
+| `browser` | Open the app in headless Chromium, click and type, and get back a screenshot, page text and console errors |
+
+The agent loops (up to 60 steps per message) until the work is done and verified.
+
+## The app
+
+- **Home**: prompt box, model picker, example prompts, recent projects.
+- **Builder**: chat with live tool activity cards, and three tabs:
+  - **Preview**: the live app (with HMR), a URL bar, and desktop, tablet and mobile widths.
+  - **Code**: every project file.
+  - **Terminal**: every command the agent ran, plus your own commands.
+- **Download**: zip of the full project source.
+
+Chat history is stored in the browser (localStorage). Sandboxes persist: they snapshot when idle and resume on the next visit.
+
+## Run locally
+
+```bash
+npm install
+```
+
+```bash
+vercel link && vercel env pull
+```
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`vercel env pull` provides `VERCEL_OIDC_TOKEN`, which authenticates both AI Gateway and Sandbox. Alternatively, fill in `.env.local` from `.env.example`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deploy
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Deploy to Vercel. AI Gateway and Sandbox authenticate automatically through OIDC. `/api/agent` uses `maxDuration = 800` (Pro plan); on Hobby, lower it to 300.
