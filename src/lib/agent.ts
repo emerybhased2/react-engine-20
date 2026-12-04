@@ -94,7 +94,7 @@ function clip(s: string, max = MAX_OUTPUT) {
   return `${s.slice(0, half)}\n\n… [${s.length - max} characters truncated] …\n\n${s.slice(-half)}`;
 }
 
-export function createTools(sandbox: Sandbox) {
+export function createTools(sandbox: Sandbox, { vision = true }: { vision?: boolean } = {}) {
   return {
     list_files: tool({
       description:
@@ -297,9 +297,9 @@ export function createTools(sandbox: Sandbox) {
           | { type: "text"; text: string }
           | { type: "file"; mediaType: string; data: { type: "data"; data: string } }
         > = [{ type: "text", text: JSON.stringify(rest) }];
-        if (screenshot) {
-          value.push({ type: "file", mediaType: "image/jpeg", data: { type: "data", data: screenshot } });
-        }
+        // Models that cannot see images would get the screenshot as a huge base64 string.
+        if (!screenshot || !vision) return { type: "text", value: JSON.stringify(rest) };
+        value.push({ type: "file", mediaType: "image/jpeg", data: { type: "data", data: screenshot } });
         return { type: "content", value };
       },
     }),

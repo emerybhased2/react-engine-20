@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Logo } from "@/components/Logo";
 import { PromptBox } from "@/components/PromptBox";
-import { DEFAULT_MODEL } from "@/lib/models";
+import { effectiveModel, useModels } from "@/lib/useModels";
 import { createProject, deleteProject, listProjects, type Project } from "@/lib/store";
 
 const EXAMPLES = [
@@ -20,7 +20,10 @@ const EXAMPLES = [
 
 export default function Home() {
   const router = useRouter();
-  const [model, setModel] = useState<string>(DEFAULT_MODEL);
+  const models = useModels();
+  // The user's pick, if any; otherwise the deployment's default (first free model available).
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const model = effectiveModel(picked, models) ?? "";
   const [projects, setProjects] = useState<Project[]>([]);
 
   useEffect(() => {
@@ -65,7 +68,7 @@ export default function Home() {
         </p>
 
         <div className="mt-10 w-full">
-          <PromptBox onSubmit={start} model={model} onModelChange={setModel} />
+          <PromptBox onSubmit={start} model={model} onModelChange={setPicked} />
         </div>
 
         <div className="mt-5 flex flex-wrap justify-center gap-2">

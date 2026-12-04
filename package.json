@@ -9,7 +9,10 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.132",
+    "@ai-sdk/groq": "^4.0.91",
     "@ai-sdk/react": "^4.0.195",
+    "@openrouter/ai-sdk-provider": "^3.1.0",
     "@vercel/sandbox": "^2.9.2",
     "ai": "7.0",
     "jszip": "^3.10.2",

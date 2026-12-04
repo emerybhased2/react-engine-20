@@ -2,7 +2,8 @@
 
 import { ArrowUp, Loader2, Square } from "lucide-react";
 import { useState } from "react";
-import { MODELS } from "@/lib/models";
+import { PROVIDER_LABELS, type ModelOption, type Provider } from "@/lib/models";
+import { effectiveModel, useModels } from "@/lib/useModels";
 
 type Props = {
   onSubmit: (text: string) => void;
@@ -50,17 +51,7 @@ export function PromptBox({
         className="w-full resize-none bg-transparent px-1 text-[15px] leading-relaxed text-zinc-100 outline-none placeholder:text-zinc-500"
       />
       <div className="mt-2 flex items-center justify-between gap-2">
-        <select
-          value={model}
-          onChange={(e) => onModelChange(e.target.value)}
-          className="rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-300 outline-none hover:border-zinc-700"
-        >
-          {MODELS.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-        </select>
+        <ModelSelect value={model} onChange={onModelChange} />
         {busy && onStop ? (
           <button
             onClick={onStop}
@@ -81,5 +72,33 @@ export function PromptBox({
         )}
       </div>
     </div>
+  );
+}
+
+function ModelSelect({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const data = useModels();
+  const current = effectiveModel(value, data) ?? value;
+  const groups = new Map<Provider, ModelOption[]>();
+  for (const m of data?.models ?? []) groups.set(m.provider, [...(groups.get(m.provider) ?? []), m]);
+
+  return (
+    <select
+      value={current}
+      onChange={(e) => onChange(e.target.value)}
+      disabled={!data}
+      className="max-w-[60%] rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-300 outline-none hover:border-zinc-700"
+    >
+      {!data && <option value={current}>Loading models…</option>}
+      {[...groups].map(([provider, models]) => (
+        <optgroup key={provider} label={provider === "gateway" ? `${PROVIDER_LABELS.gateway} (needs credit)` : PROVIDER_LABELS[provider]}>
+          {models.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+              {m.free ? " · free" : ""}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </select>
   );
 }

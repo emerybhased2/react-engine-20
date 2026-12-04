@@ -16,6 +16,19 @@ Each project gets its own **Vercel Sandbox**: a Linux VM with a Vite + React 19 
 
 At the start of every message the agent also gets a map of all project files with their line counts. The agent loops (up to 60 steps per message) until the work is done and verified.
 
+## AI models
+
+Pick a model in the prompt box. Free providers appear once their API key is set:
+
+| Provider | Env var | Notes |
+| --- | --- | --- |
+| Google Gemini | `GOOGLE_GENERATIVE_AI_API_KEY` | Free, no card. Best free choice: tool calling, and it can see browser screenshots. |
+| Groq | `GROQ_API_KEY` | Free, no card, very fast. Small free-tier rate limits, so long builds may need a "continue". |
+| OpenRouter | `OPENROUTER_API_KEY` | Free `:free` models (the list is read live, since it rotates) plus an auto router. |
+| Vercel AI Gateway | automatic on Vercel | Claude models. Needs AI Gateway credit. |
+
+The first available free model is the default. Models that cannot see images get the browser tool's page text and console errors, without the screenshot.
+
 ## The app
 
 - **Home**: prompt box, model picker, example prompts, recent projects.

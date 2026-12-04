@@ -8,7 +8,7 @@ import {
 } from "ai";
 import ms from "ms";
 import { AGENT_SYSTEM_PROMPT, createTools, projectOverview } from "@/lib/agent";
-import { DEFAULT_MODEL, isAllowedModel } from "@/lib/models";
+import { resolveModel } from "@/lib/providers";
 import { getWorkspace } from "@/lib/sandbox";
 
 // 300s is the Hobby plan maximum. On Pro, raise to 800 for longer agent runs.
@@ -33,15 +33,16 @@ export async function POST(req: Request) {
     );
   }
 
-  const tools = createTools(sandbox);
+  const { model: languageModel, option, maxOutputTokens } = await resolveModel(model);
+  const tools = createTools(sandbox, { vision: option.vision });
   const overview = await projectOverview(sandbox).catch(() => "");
   const result = streamText({
-    model: model && isAllowedModel(model) ? model : DEFAULT_MODEL,
+    model: languageModel,
     system: overview ? `${AGENT_SYSTEM_PROMPT}\n\n${overview}` : AGENT_SYSTEM_PROMPT,
     messages: await convertToModelMessages(messages, { tools }),
     tools,
     stopWhen: isStepCount(60),
-    maxOutputTokens: 32_000,
+    maxOutputTokens,
     abortSignal: req.signal,
     onError: ({ error }) => console.error("agent error:", error),
   });
@@ -49,7 +50,17 @@ export async function POST(req: Request) {
   return createUIMessageStreamResponse({
     stream: toUIMessageStream({
       stream: result.stream,
-      onError: (error) => (error instanceof Error ? error.message : String(error)),
+      onError: (error) => friendlyError(error, option.label),
     }),
   });
+}
+
+/** Turns provider errors (rate limits on free tiers especially) into a readable chat message. */
+function friendlyError(error: unknown, label: string): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const status = (error as { statusCode?: number })?.statusCode;
+  if (status === 429 || /rate.?limit|quota|resource.?exhausted|too many requests/i.test(message)) {
+    return `${label} hit its free-tier rate limit. Wait a minute and send "continue", or pick another model. (${message})`;
+  }
+  return message;
 }
