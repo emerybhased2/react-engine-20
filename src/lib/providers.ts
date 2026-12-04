@@ -19,7 +19,7 @@ import { splitModelId, type ModelOption } from "./models";
  * Vercel AI Gateway models are always listed (they need AI Gateway credit).
  */
 const keys = () => ({
-  google: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+  google: process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GOOGLE_AI_API_KEY || process.env.GEMINI_API_KEY,
   groq: process.env.GROQ_API_KEY,
   openrouter: process.env.OPENROUTER_API_KEY,
   github: process.env.GITHUB_MODELS_TOKEN,
