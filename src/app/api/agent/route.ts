@@ -11,8 +11,8 @@ import { AGENT_SYSTEM_PROMPT, createTools, projectOverview } from "@/lib/agent";
 import { DEFAULT_MODEL, isAllowedModel } from "@/lib/models";
 import { getWorkspace } from "@/lib/sandbox";
 
-// Agent runs can be long. 800s needs the Pro plan; on Hobby lower this to 300.
-export const maxDuration = 800;
+// 300s is the Hobby plan maximum. On Pro, raise to 800 for longer agent runs.
+export const maxDuration = 300;
 
 type Body = { messages: UIMessage[]; projectId: string; model?: string };
 

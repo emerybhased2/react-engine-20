@@ -45,4 +45,4 @@ npm run dev
 
 ## Deploy
 
-Deploy to Vercel. AI Gateway and Sandbox authenticate automatically through OIDC. `/api/agent` uses `maxDuration = 800` (Pro plan); on Hobby, lower it to 300.
+Deploy to Vercel. AI Gateway and Sandbox authenticate automatically through OIDC. `/api/agent` uses `maxDuration = 300` (the Hobby maximum: each message can run up to 5 minutes). On Pro, raise it to 800.
