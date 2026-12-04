@@ -62,3 +62,25 @@ npm run dev
 ## Deploy
 
 Deploy to Vercel. AI Gateway and Sandbox authenticate automatically through OIDC. `/api/agent` uses `maxDuration = 300` (the Hobby maximum: each message can run up to 5 minutes). On Pro, raise it to 800.
+
+## Deploy with Docker (Sevalla, Render, Fly, any host)
+
+The repo has a `Dockerfile` that builds a small Next.js standalone server listening on port `8080`.
+
+```bash
+docker build -t kiln .
+docker run -p 8080:8080 --env-file .env kiln
+```
+
+On **Sevalla**:
+
+1. Create an **Application** from this Git repository and branch.
+2. Under build settings, choose **Dockerfile** as the build type (path `Dockerfile`, context `.`).
+3. Set the port to `8080`.
+4. Add environment variables (see `.env.example`):
+   - At least one AI provider key, e.g. `GOOGLE_GENERATIVE_AI_API_KEY`.
+   - `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`. Outside Vercel there is no automatic OIDC, so these are required for the agent's sandbox.
+   - For Claude, use `ANTHROPIC_API_KEY`. The Vercel AI Gateway models need OIDC or `AI_GATEWAY_API_KEY`.
+5. Deploy.
+
+Unlike Vercel Hobby, a Docker host has no 300-second request limit, so long agent runs are not cut off.
