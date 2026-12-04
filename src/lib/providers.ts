@@ -1,4 +1,7 @@
+import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { createOpenAI } from "@ai-sdk/openai";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createGroq } from "@ai-sdk/groq";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { gateway, type LanguageModel } from "ai";
@@ -9,13 +12,26 @@ import { splitModelId, type ModelOption } from "./models";
  *   GOOGLE_GENERATIVE_AI_API_KEY  https://aistudio.google.com/apikey
  *   GROQ_API_KEY                  https://console.groq.com/keys
  *   OPENROUTER_API_KEY            https://openrouter.ai/settings/keys
+ *   GITHUB_MODELS_TOKEN           https://github.com/settings/personal-access-tokens  (free, rate-limited OpenAI models)
+ * Paid, billed to your own provider account (no Vercel AI Gateway card needed):
+ *   OPENAI_API_KEY                https://platform.openai.com/api-keys
+ *   ANTHROPIC_API_KEY             https://console.anthropic.com/settings/keys
  * Vercel AI Gateway models are always listed (they need AI Gateway credit).
  */
 const keys = () => ({
   google: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
   groq: process.env.GROQ_API_KEY,
   openrouter: process.env.OPENROUTER_API_KEY,
+  github: process.env.GITHUB_MODELS_TOKEN,
+  openai: process.env.OPENAI_API_KEY,
+  anthropic: process.env.ANTHROPIC_API_KEY,
 });
+
+const ANTHROPIC_MODELS: ModelOption[] = [
+  { id: "anthropic:claude-sonnet-5-5", label: "Claude Sonnet 5.5", provider: "anthropic", free: false, vision: true },
+  { id: "anthropic:claude-opus-5-5", label: "Claude Opus 5.5", provider: "anthropic", free: false, vision: true },
+  { id: "anthropic:claude-haiku-5-5", label: "Claude Haiku 5.5", provider: "anthropic", free: false, vision: true },
+];
 
 const GOOGLE_MODELS: ModelOption[] = [
   { id: "google:gemini-3.8-flash", label: "Gemini 3.8 Flash", provider: "google", free: true, vision: true },
@@ -143,14 +159,100 @@ async function openRouterModels(): Promise<ModelOption[]> {
   );
 }
 
+/** OpenAI models able to drive a coding agent, best first. Matched against the account's live model list. */
+const OPENAI_AGENT_MODELS = [/^gpt-5(\.\d+)?-codex$/, /^gpt-5(\.\d+)?$/, /^gpt-5(\.\d+)?-mini$/, /^gpt-4\.1$/, /^gpt-4\.1-mini$/, /^o4-mini$/];
+const OPENAI_FALLBACK: ModelOption[] = [
+  { id: "openai:gpt-5-mini", label: "GPT-5 mini", provider: "openai", free: false, vision: true },
+];
+
+async function openAIModels(apiKey: string): Promise<ModelOption[]> {
+  return cached(
+    "openai",
+    async () => {
+      const res = await fetch("https://api.openai.com/v1/models", {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const { data } = (await res.json()) as { data: { id: string }[] };
+      const rank = (id: string) => OPENAI_AGENT_MODELS.findIndex((re) => re.test(id));
+      return data
+        .filter((m) => rank(m.id) !== -1)
+        // Newest version first within a family (gpt-5.2 before gpt-5.1).
+        .sort((a, b) => rank(a.id) - rank(b.id) || b.id.localeCompare(a.id, undefined, { numeric: true }))
+        .slice(0, 8)
+        .map((m) => ({
+          id: `openai:${m.id}`,
+          label: m.id.replace(/^gpt/, "GPT").replace(/-mini$/, " mini").replace(/-codex$/, " Codex"),
+          provider: "openai" as const,
+          free: false,
+          vision: true,
+        }));
+    },
+    OPENAI_FALLBACK,
+  );
+}
+
+type GitHubModel = {
+  id: string;
+  name: string;
+  publisher?: string;
+  capabilities?: string[];
+  supported_input_modalities?: string[];
+  rate_limit_tier?: string;
+};
+
+/**
+ * GitHub Models: free, rate-limited access to OpenAI models with a GitHub token.
+ * Read the catalog live; if it can't be read (or the service is gone), the provider is simply hidden.
+ */
+async function gitHubModels(token: string): Promise<ModelOption[]> {
+  return cached(
+    "github",
+    async () => {
+      const res = await fetch("https://models.github.ai/catalog/models", {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as GitHubModel[];
+      if (!Array.isArray(data)) throw new Error("unexpected catalog response");
+      return data
+        .filter((m) => /openai/i.test(m.publisher ?? m.id) && m.capabilities?.includes("tool-calling"))
+        // Bigger models first: "high"/"custom" tiers are the larger models.
+        .sort((a, b) => Number(a.rate_limit_tier === "low") - Number(b.rate_limit_tier === "low") || b.id.localeCompare(a.id, undefined, { numeric: true }))
+        .slice(0, 8)
+        .map((m) => ({
+          id: `github:${m.id}`,
+          label: m.name,
+          provider: "github" as const,
+          free: true,
+          vision: Boolean(m.supported_input_modalities?.includes("image")),
+        }));
+    },
+    [],
+  );
+}
+
 /** Every model usable right now, free ones first. */
 export async function listModels(): Promise<ModelOption[]> {
   const k = keys();
-  const [groq, openrouter] = await Promise.all([
-    k.groq ? groqModels(k.groq) : Promise.resolve([]),
-    k.openrouter ? openRouterModels() : Promise.resolve([]),
+  const none = Promise.resolve([] as ModelOption[]);
+  const [github, groq, openrouter, openai] = await Promise.all([
+    k.github ? gitHubModels(k.github) : none,
+    k.groq ? groqModels(k.groq) : none,
+    k.openrouter ? openRouterModels() : none,
+    k.openai ? openAIModels(k.openai) : none,
   ]);
-  return [...(k.google ? GOOGLE_MODELS : []), ...groq, ...openrouter, ...GATEWAY_MODELS];
+  return [
+    ...(k.google ? GOOGLE_MODELS : []),
+    ...github,
+    ...groq,
+    ...openrouter,
+    ...openai,
+    ...(k.anthropic ? ANTHROPIC_MODELS : []),
+    ...GATEWAY_MODELS,
+  ];
 }
 
 export async function defaultModelId(): Promise<string> {
@@ -174,6 +276,16 @@ export async function resolveModel(
       return { model: createGroq({ apiKey: k.groq })(model), option };
     case "openrouter":
       return { model: createOpenRouter({ apiKey: k.openrouter })(model), option };
+    case "github":
+      // Free tier caps each request's tokens, so let the service pick the output cap.
+      return {
+        model: createOpenAICompatible({ name: "github", baseURL: "https://models.github.ai/inference", apiKey: k.github })(model),
+        option,
+      };
+    case "openai":
+      return { model: createOpenAI({ apiKey: k.openai })(model), option, maxOutputTokens: 32_000 };
+    case "anthropic":
+      return { model: createAnthropic({ apiKey: k.anthropic })(model), option, maxOutputTokens: 32_000 };
     default:
       return { model: gateway(model), option, maxOutputTokens: 32_000 };
   }

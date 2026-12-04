@@ -25,6 +25,9 @@ Pick a model in the prompt box. Free providers appear once their API key is set:
 | Google Gemini | `GOOGLE_GENERATIVE_AI_API_KEY` | Free, no card. Best free choice: tool calling, and it can see browser screenshots. |
 | Groq | `GROQ_API_KEY` | Free, no card, very fast. Small free-tier rate limits, so long builds may need a "continue". |
 | OpenRouter | `OPENROUTER_API_KEY` | Free `:free` models (the list is read live, since it rotates) plus an auto router. |
+| GitHub Models | `GITHUB_MODELS_TOKEN` | Free, rate-limited OpenAI models (e.g. GPT-4.1) with a GitHub token that has "Models: read". Hidden if the catalog can't be read. |
+| OpenAI | `OPENAI_API_KEY` | Billed to your OpenAI account. OpenAI's data-sharing program gives free daily tokens to accounts that opt in. |
+| Anthropic | `ANTHROPIC_API_KEY` | Claude Sonnet, Opus and Haiku 5.5, billed to your Anthropic Console credits. |
 | Vercel AI Gateway | automatic on Vercel | Claude models. Needs AI Gateway credit. |
 
 The first available free model is the default. Models that cannot see images get the browser tool's page text and console errors, without the screenshot.
